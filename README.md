@@ -110,13 +110,21 @@ Things you can ask:
 
 It matches keywords and student names (small typos are tolerated); it is not a general language model.
 
-**Optional online mode (off by default).** If you set the environment variable `GEMINI_API_KEY` and start a question with `/ai `, the script can ask Google's Gemini API using a summary of the results. The key is never stored in this repository - do not commit API keys.
+### Friendly AI mode (optional)
+Without a key the chatbot is fully offline. Add a Google Gemini API key and it becomes a warm, conversational assistant ("Result Buddy"): it still calculates every number from your workbook, then the AI phrases the answer naturally and can handle free-form questions such as *"How is IT doing on failures?"*. It is told to use only the workbook facts and never invent marks.
+
+Set the key in one of three ways (the key is **never** stored in this repository):
+- Chat window: click **Set AI key** and paste it.
+- Either interface: type `/key YOUR_KEY` (saved only on your computer in `gemini_key.txt`, which is git-ignored).
+- Environment variable: `GEMINI_API_KEY` (Windows: `setx GEMINI_API_KEY "your-key"`).
+
+Commands: `/ai off` / `/ai on` toggle AI mode, `/status` shows the current mode. If Google can't be reached, the chatbot automatically falls back to the offline answer. Only the question, a small results summary and the matching facts are sent to Google when AI mode is on.
 
 ## Project structure
 ```
 .
 ├── Student_Academic_Result_Analysis_and_Report_Card.xlsx   # the workbook
-├── result_chatbot.py                                       # offline chatbot (pure Python)
+├── result_chatbot.py                                       # chatbot: offline + optional friendly AI mode
 ├── README.md
 └── docs/screenshots/                                       # images used above
 ```

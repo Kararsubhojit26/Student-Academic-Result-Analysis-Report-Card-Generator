@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 ~$*.xlsx
+gemini_key.txt
+.env

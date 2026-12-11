@@ -344,35 +344,110 @@ class Bot:
         return "Sorry, I could not understand that." + extra + "\n" + self.HELP
 
 
-# ----------------------------------------------------------------- optional online AI (off by default)
-def ask_online_ai(question, bot):
-    key = os.environ.get("GEMINI_API_KEY")
-    if not key:
-        return "Online AI is off. (Offline answers work without it.) To enable: set GEMINI_API_KEY in your environment."
-    d = bot.d
-    ctx = bot.answer("compare classes") + "\n" + bot.answer("average sgpa") + "\n" + bot.answer("pass percentage")
-    body = json.dumps({"contents": [{"parts": [{"text":
-        "You are a school result assistant. Use only this summary:\n" + ctx + "\n\nQuestion: " + question}]}]}).encode()
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
-    req = urllib.request.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        data=body, headers={"Content-Type": "application/json", "x-goog-api-key": key})
+# ----------------------------------------------------------------- friendly AI mode (optional, needs a key)
+HERE = os.path.dirname(os.path.abspath(__file__))
+KEY_FILE = os.path.join(HERE, "gemini_key.txt")     # local only - listed in .gitignore, never commit it
+
+
+def load_key():
+    """Key comes from the GEMINI_API_KEY environment variable or a local gemini_key.txt. Never hard-coded."""
+    k = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not k and os.path.exists(KEY_FILE):
+        k = open(KEY_FILE, encoding="utf-8").read().strip()
+    return k
+
+
+def save_key(k):
+    with open(KEY_FILE, "w", encoding="utf-8") as f:
+        f.write(k.strip())
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
-    except Exception as e:
-        return f"Online AI not reachable ({e}). The offline answers still work."
+        os.chmod(KEY_FILE, 0o600)
+    except OSError:
+        pass
 
 
-def reply(bot, text):
-    if text.lower().startswith("/ai "):
-        return ask_online_ai(text[4:], bot)
-    return bot.ask(text)
+def data_digest(bot):
+    """A compact, factual summary of the workbook that the AI is allowed to use."""
+    d = bot.d
+    out = [f"Students: {len(d.students)}. Pass mark per subject: {d.pass_mark}. Minimum attendance: {d.min_att * 100:.0f}%.",
+           bot.answer("compare classes"), bot.answer("average marks by subject"),
+           bot.answer("top 10 students"), bot.answer("who failed")]
+    return "\n\n".join(out)
+
+
+def gemini(prompt, key):
+    last = None
+    for model in (os.environ.get("GEMINI_MODEL", "gemini-2.0-flash"), "gemini-1.5-flash"):
+        req = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+                             "generationConfig": {"temperature": 0.4}}).encode(),
+            headers={"Content-Type": "application/json", "x-goog-api-key": key})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)["candidates"][0]["content"]["parts"][0]["text"].strip()
+        except Exception as e:
+            last = e
+    raise last
+
+
+FRIENDLY_RULES = ("You are 'Result Buddy', a warm, encouraging assistant for teachers and students using a result workbook. "
+                  "Reply in a friendly, natural tone (short sentences, plain English, an occasional emoji is fine). "
+                  "Use ONLY the facts below - never invent marks, names or numbers. If the answer is not in the facts, say so kindly and "
+                  "suggest what you can answer. Keep it brief; use a short list when it helps.")
+
+
+class Chat:
+    """Routes every message: offline engine always works; friendly AI mode is added on top when a key is present."""
+
+    SMALL = {r"^(hi|hello|hey|good (morning|afternoon|evening))\b": "Hello! I'm Result Buddy. Ask me about any student, class or subject.",
+             r"\b(thanks|thank you|thx)\b": "You're welcome! Anything else you'd like to know?",
+             r"\b(who are you|your name)\b": "I'm Result Buddy, your assistant for this result workbook.",
+             r"^(bye|goodbye)\b": "Bye! Come back any time."}
+
+    def __init__(self, bot):
+        self.bot = bot
+        self.ai_on = True
+
+    def status(self):
+        return "AI mode ON (friendly answers)" if (load_key() and self.ai_on) else "Offline mode (no key set)" if not load_key() else "AI mode OFF (offline answers)"
+
+    def handle(self, text):
+        t = text.strip()
+        low = t.lower()
+        if low.startswith("/key "):
+            save_key(t[5:])
+            return "Key saved on this computer only (gemini_key.txt). AI mode is ready - ask me anything!"
+        if low in ("/ai on", "/ai off"):
+            self.ai_on = low.endswith("on")
+            return self.status()
+        if low in ("/status", "status"):
+            return self.status()
+        if low.startswith("/ai "):
+            t, low = t[4:], t[4:].lower()
+        for pat, msg in self.SMALL.items():
+            if re.search(pat, low):
+                return msg
+        offline = self.bot.ask(t)
+        key = load_key()
+        if not (key and self.ai_on) or low in ("help", "reload", "refresh"):
+            return offline
+        facts = "" if offline.startswith("Sorry, I could not understand") else offline
+        prompt = (FRIENDLY_RULES + "\n\nWORKBOOK SUMMARY:\n" + data_digest(self.bot) +
+                  ("\n\nFACTS FOR THIS QUESTION:\n" + facts if facts else "") + "\n\nUSER QUESTION: " + t)
+        try:
+            return gemini(prompt, key)
+        except Exception as e:
+            return offline + f"\n\n(AI mode could not reach Google: {type(e).__name__}. Showing the offline answer instead.)"
+
+
+def reply(chat, text):
+    return chat.handle(text)
 
 
 # ----------------------------------------------------------------- user interfaces
 def run_cli(bot):
-    print("Result Chatbot (offline). Type 'help' for examples, 'exit' to quit.\n")
+    print(f"Result Chatbot - {bot.status()}. Type 'help' for examples, '/key YOUR_KEY' to enable AI, 'exit' to quit.\n")
     while True:
         try:
             t = input("You: ")
@@ -380,14 +455,14 @@ def run_cli(bot):
             break
         if t.strip().lower() in ("exit", "quit"):
             break
-        print("Bot:", reply(bot, t), "\n")
+        print("Bot:", bot.handle(t), "\n")
 
 
 def run_gui(bot):
     import tkinter as tk
     from tkinter import scrolledtext
     root = tk.Tk()
-    root.title("Result Chatbot - offline")
+    root.title("Result Buddy - result chatbot")
     root.geometry("820x640")
     root.configure(bg="#EAF3FC")
     box = scrolledtext.ScrolledText(root, wrap="word", font=("Consolas", 10), bg="white", state="disabled")
@@ -407,7 +482,7 @@ def run_gui(bot):
             return
         entry.delete(0, "end")
         say("you", t)
-        say("bot", reply(bot, t))
+        say("bot", bot.handle(t))
 
     chips = tk.Frame(root, bg="#EAF3FC")
     chips.pack(fill="x", padx=10)
@@ -420,8 +495,15 @@ def run_gui(bot):
     entry = tk.Entry(bar, font=("Segoe UI", 11))
     entry.pack(side="left", fill="x", expand=True, ipady=5)
     entry.bind("<Return>", send)
+    def set_key():
+        from tkinter import simpledialog
+        k = simpledialog.askstring("API key", "Paste your Gemini API key (stored only on this computer):", show="*", parent=root)
+        if k and k.strip():
+            say("bot", bot.handle("/key " + k.strip()))
+
+    tk.Button(chips, text="Set AI key", command=set_key, bg="#4FA3E0", fg="white", relief="flat", padx=8).pack(side="right", padx=3)
     tk.Button(bar, text="Ask", command=send, bg="#123E7C", fg="white", relief="flat", padx=16).pack(side="left", padx=(6, 0))
-    say("bot", f"Hello! {len(bot.d.students)} students loaded from the workbook. Ask me anything about results.\n" + bot.HELP)
+    say("bot", f"Hello! {len(bot.bot.d.students)} students loaded from the workbook. Ask me anything about results.\n" + bot.bot.HELP + "\n\n" + bot.status())
     entry.focus()
     root.mainloop()
 
@@ -433,10 +515,10 @@ def main():
     if not os.path.exists(path):
         sys.exit(f"Workbook not found: {path}\nPut it next to this script or pass its path as an argument.")
     try:
-        bot = Bot(Data(path))
+        bot = Chat(Bot(Data(path)))
     except Exception as e:
         sys.exit(f"Could not read the workbook: {e}\nOpen it in Excel, press Ctrl+S to save it once, close it, and try again.")
-    if not bot.d.students:
+    if not bot.bot.d.students:
         sys.exit("No student rows found. Open the workbook in Excel, let it calculate, save it (Ctrl+S) and run again.")
     if "--cli" in sys.argv:
         return run_cli(bot)
