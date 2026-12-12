@@ -113,12 +113,29 @@ It matches keywords and student names (small typos are tolerated); it is not a g
 ### Friendly AI mode (optional)
 Without a key the chatbot is fully offline. Add a Google Gemini API key and it becomes a warm, conversational assistant ("Result Buddy"): it still calculates every number from your workbook, then the AI phrases the answer naturally and can handle free-form questions such as *"How is IT doing on failures?"*. It is told to use only the workbook facts and never invent marks.
 
+**Get a free key:** open [Google AI Studio](https://aistudio.google.com/app/apikey), sign in with a Google account and click **Create API key**. Treat it like a password - never paste it into a public place such as this README, an issue or a commit.
+
 Set the key in one of three ways (the key is **never** stored in this repository):
 - Chat window: click **Set AI key** and paste it.
 - Either interface: type `/key YOUR_KEY` (saved only on your computer in `gemini_key.txt`, which is git-ignored).
 - Environment variable: `GEMINI_API_KEY` (Windows: `setx GEMINI_API_KEY "your-key"`).
 
 Commands: `/ai off` / `/ai on` toggle AI mode, `/status` shows the current mode. If Google can't be reached, the chatbot automatically falls back to the offline answer. Only the question, a small results summary and the matching facts are sent to Google when AI mode is on.
+
+### Use the chatbot from your own Python code
+Put `result_chatbot.py` next to your script (or add its folder to `sys.path`) and import it:
+
+```python
+from result_chatbot import Data, Bot, Chat
+
+bot = Bot(Data("Student_Academic_Result_Analysis_and_Report_Card.xlsx"))   # offline engine
+print(bot.ask("top 3 in CSE"))
+
+chat = Chat(bot)          # same thing plus the optional friendly AI mode
+print(chat.handle("how is IT doing on failures?"))
+```
+
+Useful pieces: `Data(path)` loads the workbook (`.students` is a list of dicts), `Bot(data).ask(text)` gives offline answers, and `Chat(bot).handle(text)` also uses AI mode when a key is set.
 
 ## Project structure
 ```
