@@ -1,0 +1,41 @@
+# ---------------------------------------------------------
+# Student Academic Result Analysis & Report Card Generator
+# ---------------------------------------------------------
+
+# --- Excel / Office temporary files ------------------------
+~$*.xls*
+~$*.doc*
+~$*.ppt*
+.~lock.*#
+*.tmp
+*.bak
+*.xlk
+*.xar
+~$*.xlsx
+# Auto-recovery copies
+*.asd
+# Keep the main workbook, ignore stray extra copies (e.g. "Copy of ...")
+Copy of *.xls*
+*_backup.xls*
+*_old.xls*
+
+# --- Generated output --------------------------------------
+output/
+exports/
+*.log
+# Generated report-card PDFs (re-create from the workbook)
+report_cards/
+*.pdf.tmp
+
+# --- OS files ----------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+
+# --- Editors / IDEs ----------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
